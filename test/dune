@@ -1,0 +1,8 @@
+(tests
+ (names
+  test_stage0_contracts
+  test_stage1_baseline
+  test_stage2_sil_dcfr
+  test_stage3_optimizations)
+ (modes native)
+ (libraries holdem_cfr))
