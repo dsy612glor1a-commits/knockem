@@ -47,6 +47,7 @@ type t = {
   range_p1 : Float.Array.t;
   deal_mass : float;
   num_nodes : int;
+  num_decision_nodes : int;
   num_edges : int;
   max_depth : int;
   max_actions : int;
@@ -76,3 +77,5 @@ type t = {
 
 val compile : Game_spec.t -> t
 val create_workspace : t -> workspace
+val persistent_payload_bytes : t -> int
+val workspace_payload_bytes : t -> int

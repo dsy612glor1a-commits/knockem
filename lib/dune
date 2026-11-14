@@ -1,4 +1,12 @@
 (library
  (name holdem_cfr)
  (public_name holdem_cfr)
- (modules game_spec arena terminal cfr_solver best_response games_toy))
+ (modules
+  game_spec
+  arena
+  terminal
+  cfr_solver
+  best_response
+  games_toy
+  card
+  river_subgame))

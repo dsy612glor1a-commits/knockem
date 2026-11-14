@@ -45,6 +45,7 @@ type t = {
   range_p1 : Float.Array.t;
   deal_mass : float;
   num_nodes : int;
+  num_decision_nodes : int;
   num_edges : int;
   max_depth : int;
   max_actions : int;
@@ -169,6 +170,7 @@ let compile (spec : Game_spec.t) : t =
     Array.map (build_showdown_table ~hand_mask) spec.showdown_specs
   in
   let num_nodes_ref = ref 0 in
+  let num_decision_nodes_ref = ref 0 in
   let num_edges_ref = ref 0 in
   let max_depth_ref = ref 0 in
   let max_actions_ref = ref 1 in
@@ -183,6 +185,7 @@ let compile (spec : Game_spec.t) : t =
       num_edges_ref := !num_edges_ref + arity;
       List.iter (fun (b : Game_spec.chance_branch) -> measure (depth + 1) b.next) branches
     | Game_spec.Decision { actions; _ } ->
+      incr num_decision_nodes_ref;
       let arity = List.length actions in
       if arity > !max_actions_ref then max_actions_ref := arity;
       num_edges_ref := !num_edges_ref + arity;
@@ -191,6 +194,7 @@ let compile (spec : Game_spec.t) : t =
   in
   measure 0 spec.root;
   let num_nodes = !num_nodes_ref in
+  let num_decision_nodes = !num_decision_nodes_ref in
   let num_edges = !num_edges_ref in
   let max_depth = !max_depth_ref in
   let max_actions = !max_actions_ref in
@@ -295,6 +299,7 @@ let compile (spec : Game_spec.t) : t =
     range_p1 = Float.Array.of_list (Array.to_list r1);
     deal_mass;
     num_nodes;
+    num_decision_nodes;
     num_edges;
     max_depth;
     max_actions;
@@ -332,3 +337,14 @@ let create_workspace (a : t) : workspace =
     reach_total = Float.Array.make levels 0.0;
     scalars;
   }
+
+let persistent_payload_bytes (a : t) : int =
+  (* regrets + strategy_sums, 8 bytes per IEEE-754 float *)
+  2 * a.total_infoset_actions * 8
+
+let workspace_payload_bytes (a : t) : int =
+  let levels = a.max_depth + 1 in
+  let h_len = a.num_hands in
+  let pool_len = levels * a.max_actions * h_len in
+  let reach_len = levels * h_len in
+  ((2 * pool_len) + (2 * reach_len) + 52 + 52 + (levels * 52) + levels + 4) * 8
