@@ -5,6 +5,7 @@
   test_stage2_sil_dcfr
   test_stage3_optimizations
   test_week2_card
-  test_week2_river)
+  test_week2_river
+  test_week2_range)
  (modes native)
  (libraries holdem_cfr))
