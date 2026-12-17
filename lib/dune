@@ -10,4 +10,5 @@
   games_toy
   card
   river_subgame
-  range_parser))
+  range_parser
+  turn_subgame))

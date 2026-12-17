@@ -6,6 +6,7 @@
   test_stage3_optimizations
   test_week2_card
   test_week2_river
-  test_week2_range)
+  test_week2_range
+  test_week2_turn)
  (modes native)
  (libraries holdem_cfr))
