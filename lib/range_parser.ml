@@ -168,16 +168,18 @@ let split_tokens (s : string) : string list =
   loop 0 []
 
 let parse ~(board_mask : Card.mask) (spec : string) : float array =
-  if Card.popcount board_mask <> 5 then
-    invalid_arg "Range_parser.parse: board_mask must contain exactly 5 cards";
+  if board_mask < 0 || (board_mask land lnot Card.full_deck_mask) <> 0
+     || Card.popcount board_mask > 5
+  then
+    invalid_arg "Range_parser.parse: board_mask must contain 0..5 valid cards";
   let pairs = Card.valid_hole_pairs ~board_mask in
   let weights = Array.make (Array.length pairs) 0.0 in
   List.iter (apply_token pairs weights) (split_tokens spec);
   weights
 
 let parse_for_board ~(board : string list) (spec : string) : float array =
-  if List.length board <> 5 then
-    invalid_arg "Range_parser.parse_for_board: expected 5 board cards";
+  if List.length board > 5 then
+    invalid_arg "Range_parser.parse_for_board: expected at most 5 board cards";
   parse ~board_mask:(Card.mask_of_string_list board) spec
 
 let stats (weights : float array) : int * float =
