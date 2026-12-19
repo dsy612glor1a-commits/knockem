@@ -11,4 +11,5 @@
   card
   river_subgame
   range_parser
-  turn_subgame))
+  turn_subgame
+  baseline_aos))

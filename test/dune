@@ -7,6 +7,7 @@
   test_week2_card
   test_week2_river
   test_week2_range
-  test_week2_turn)
+  test_week2_turn
+  test_week3_aos)
  (modes native)
  (libraries holdem_cfr))
