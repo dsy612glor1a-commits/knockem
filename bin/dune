@@ -1,0 +1,3 @@
+(executable
+ (name main)
+ (libraries holdem_cfr unix))
