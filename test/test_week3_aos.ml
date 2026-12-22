@@ -56,6 +56,44 @@ let () =
   check "AoS Linear_two_pass matches SoA CFR+ EV (< 1e-9)" (ev_diff < 1e-9);
   check "AoS allocates substantial minor heap words (> 1e6)" (alloc_aos > 1e6);
 
+  (* Nonzero dead pot changes terminal stakes; tied showdown outcomes remain zero-sum. *)
+  let dead_pot = 4.0 in
+  let spec_with_dead_pot : Game_spec.t = { spec with dead_pot } in
+  let arena_with_dead_pot = Arena.compile spec_with_dead_pot in
+  let soa_with_dead_pot =
+    Cfr_solver.create
+      ~config:
+        {
+          Cfr_solver.rule = Cfr_solver.Cfr_plus;
+          terminal_kernel = Terminal.Two_pass_linear;
+          enable_pruning = false;
+        }
+      arena_with_dead_pot
+  in
+  let aos_with_dead_pot =
+    Baseline_aos.create ~mode:Baseline_aos.Linear_two_pass spec_with_dead_pot
+  in
+  Cfr_solver.run soa_with_dead_pot ~iterations:5;
+  Baseline_aos.run aos_with_dead_pot ~iterations:5;
+  let ev_soa_with_dead_pot =
+    Best_response.compute arena_with_dead_pot
+      ~strategy:(Cfr_solver.extract_average_strategy soa_with_dead_pot)
+  in
+  let ev_aos_with_dead_pot =
+    Baseline_aos.eval_avg_strategy_ev_p0 aos_with_dead_pot
+  in
+  let dead_pot_ev_diff =
+    Float.abs (ev_soa_with_dead_pot.Best_response.ev_p0 -. ev_aos_with_dead_pot)
+  in
+  check "dead-pot showdown tie payoff remains zero"
+    (Float.equal
+       (Game_spec.terminal_payoff_p0 ~dead_pot ~cmp:0
+          (Game_spec.Showdown { table_id = 0; commit = 10.0 }))
+       0.0);
+  check "AoS matches SoA EV with nonzero dead pot (< 1e-9)"
+    (dead_pot_ev_diff < 1e-9);
+  Printf.printf "  [Nonzero dead-pot 5-iter] EV diff=%.3e\n" dead_pot_ev_diff;
+
   (* 3. Quick 2-iter sanity check for AoS Naive_n2 vs Linear_two_pass *)
   let aos_n2 = Baseline_aos.create ~mode:Baseline_aos.Naive_n2 spec in
   let aos_l2 = Baseline_aos.create ~mode:Baseline_aos.Linear_two_pass spec in

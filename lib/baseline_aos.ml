@@ -382,7 +382,6 @@ let eval_showdown_linear
   done;
   (* Optional tie_pay contribution when dead_pot <> 0 *)
   if tie_pay <> 0.0 then begin
-    let all_fold = eval_fold_linear s ~payoff:1.0 ~path_mask:tbl.blocked_mask ~opp_reach in
     let tie_arr = Array.make n 0.0 in
     Array.fill card_sum 0 s.max_card_slots 0.0;
     for b = 0 to nb - 1 do
@@ -420,7 +419,6 @@ let eval_showdown_linear
            card_sum.(c2.(h)) <- 0.0
          done)
     done;
-    ignore all_fold;
     for h = 0 to n - 1 do cfv.(h) <- cfv.(h) +. (tie_arr.(h) *. tie_pay) done
   end;
   cfv
