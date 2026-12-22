@@ -12,4 +12,6 @@
   river_subgame
   range_parser
   turn_subgame
-  baseline_aos))
+  baseline_aos
+  betting_tree)
+ (private_modules betting_tree))
