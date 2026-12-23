@@ -1,0 +1,17 @@
+name: OCaml CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.4.1
+      - run: opam install . --deps-only --with-test -y
+      - run: opam exec -- dune build @all
+      - run: opam exec -- dune runtest --force
