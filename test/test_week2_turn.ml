@@ -18,8 +18,51 @@ let measure_run (solver : Cfr_solver.t) ~(iters : int) =
     s1.Gc.minor_collections - s0.Gc.minor_collections,
     s1.Gc.major_collections - s0.Gc.major_collections )
 
+let test_polarized_range_zero_allocation () =
+  let board = [ "Qs"; "Js"; "9d"; "5c" ] in
+  let range_p0 =
+    Range_parser.parse_for_board ~board
+      "AA-66,AKs-A2s,KQs-K8s,QJs-Q8s,JTs-J8s,T9s-T8s,AKo-A9o,KQo-KTo,QJo-QTo"
+  in
+  let range_p1 =
+    Range_parser.parse_for_board ~board
+      "JJ-22,AQs-A2s,KQs-K9s,QJs-Q9s,JTs,T9s,AQo-A9o,KQo-KTo,QJo-QTo"
+  in
+  let spec =
+    Turn_subgame.build_from_board_strings ~board ~range_p0 ~range_p1
+      Turn_subgame.compact_config
+  in
+  (match Game_spec.validate spec with
+  | Ok () -> ()
+  | Error msg -> failwith ("Polarized Turn_subgame failed validation: " ^ msg));
+  let active_p0, _ = Range_parser.stats range_p0 in
+  let active_p1, _ = Range_parser.stats range_p1 in
+  check "polarized Turn ranges are sparse" (active_p0 < 1128 && active_p1 < 1128);
+  let arena = Arena.compile spec in
+  check "polarized Turn hand count = 1128" (arena.Arena.num_hands = 1128);
+  let solver = Cfr_solver.create ~config:Cfr_solver.default_config arena in
+  let minor_short, major_short, minor_gc_short, major_gc_short =
+    measure_run solver ~iters:2
+  in
+  let minor_long, major_long, minor_gc_long, major_gc_long =
+    measure_run solver ~iters:12
+  in
+  let net_minor = minor_long -. minor_short in
+  let net_major = major_long -. major_short in
+  let net_minor_gc = minor_gc_long - minor_gc_short in
+  let net_major_gc = major_gc_long - major_gc_short in
+  check "polarized Turn steady-state traversal allocates no minor words"
+    (Float.equal net_minor 0.0);
+  check "polarized Turn steady-state traversal allocates no major words"
+    (Float.equal net_major 0.0);
+  check "polarized Turn steady-state traversal has no GC collections"
+    (net_minor_gc = 0 && net_major_gc = 0);
+  Printf.printf "  [Polarized Turn+River ranges] active=%d/%d, 0 minor words\n"
+    active_p0 active_p1
+
 let () =
   Printf.printf "Running Week 2 Turn+River two-street verification (OCaml %s)...\n" Sys.ocaml_version;
+  test_polarized_range_zero_allocation ();
   let t0 = Sys.time () in
   let spec =
     Turn_subgame.build_from_board_strings

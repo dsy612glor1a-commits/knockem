@@ -3,6 +3,7 @@ open Holdem_cfr
 type preset =
   | River_medium
   | River_deep
+  | River_polarized
   | Turn_compact
 
 type variant =
@@ -16,11 +17,12 @@ type variant =
 let preset_of_string = function
   | "river-medium" -> River_medium
   | "river-deep" -> River_deep
+  | "river-polarized" -> River_polarized
   | "turn-compact" -> Turn_compact
   | s ->
     failwith
       ("Unknown preset: " ^ s
-       ^ " (expected river-medium | river-deep | turn-compact)")
+       ^ " (expected river-medium | river-deep | river-polarized | turn-compact)")
 
 let variant_of_string = function
   | "aos_n2" -> V0_aos_n2
@@ -48,7 +50,7 @@ let split_board s =
 
 let build_spec ~preset ~board_opt ~range_oop_opt ~range_ip_opt : Game_spec.t =
   match preset with
-  | River_medium | River_deep ->
+  | River_medium | River_deep | River_polarized ->
     let board =
       match board_opt with
       | Some s -> split_board s
@@ -57,8 +59,24 @@ let build_spec ~preset ~board_opt ~range_oop_opt ~range_ip_opt : Game_spec.t =
     let cfg =
       match preset with
       | River_medium -> River_subgame.medium_config
-      | River_deep -> River_subgame.deep_stack_config
+      | River_deep | River_polarized -> River_subgame.deep_stack_config
       | Turn_compact -> assert false
+    in
+    let range_oop_opt, range_ip_opt =
+      match preset with
+      | River_polarized ->
+        ( (match range_oop_opt with
+          | Some _ -> range_oop_opt
+          | None ->
+            Some
+              "AA-66,AKs-A2s,KQs-K8s,QJs-Q8s,JTs-J8s,T9s-T8s,AKo-A9o,KQo-KTo,QJo-QTo"),
+          (match range_ip_opt with
+          | Some _ -> range_ip_opt
+          | None ->
+            Some
+              "JJ-22,AQs-A2s,KQs-K9s,QJs-Q9s,JTs,T9s,AQo-A9o,KQo-KTo,QJo-QTo") )
+      | River_medium | River_deep | Turn_compact ->
+        (range_oop_opt, range_ip_opt)
     in
     let range_p0 = Option.map (Range_parser.parse_for_board ~board) range_oop_opt in
     let range_p1 = Option.map (Range_parser.parse_for_board ~board) range_ip_opt in
@@ -107,6 +125,49 @@ type bench_result = {
   ev_p0 : float option;
   expl_mbb : float option;
 }
+
+type bench_summary = {
+  variant : variant;
+  iters : int;
+  median_wall_ms : float;
+  min_wall_ms : float;
+  max_wall_ms : float;
+  iters_per_sec : float;
+  minor_words_per_iter : float;
+  minor_gcs : float;
+  major_gcs : float;
+  expl_mbb : float option;
+}
+
+let median (values : float array) : float =
+  if Array.length values = 0 then invalid_arg "median: empty input";
+  let sorted = Array.copy values in
+  Array.sort Float.compare sorted;
+  let n = Array.length sorted in
+  if n mod 2 = 1 then sorted.(n / 2)
+  else 0.5 *. (sorted.(n / 2 - 1) +. sorted.(n / 2))
+
+let summarize_trials (results : bench_result list) : bench_summary =
+  match results with
+  | [] -> invalid_arg "summarize_trials: no results"
+  | first :: _ ->
+    let times = Array.of_list (List.map (fun r -> r.wall_ms) results) in
+    let median_time = median times in
+    let min_time = Array.fold_left Float.min infinity times in
+    let max_time = Array.fold_left Float.max neg_infinity times in
+    let med f = median (Array.of_list (List.map f results)) in
+    {
+      variant = first.variant;
+      iters = first.iters;
+      median_wall_ms = median_time;
+      min_wall_ms = min_time;
+      max_wall_ms = max_time;
+      iters_per_sec = Float.of_int first.iters /. Float.max 1e-9 (median_time /. 1000.0);
+      minor_words_per_iter = med (fun r -> r.minor_words_per_iter);
+      minor_gcs = med (fun r -> Float.of_int r.minor_gcs);
+      major_gcs = med (fun r -> Float.of_int r.major_gcs);
+      expl_mbb = first.expl_mbb;
+    }
 
 let run_single_variant ~spec ~arena ~variant ~warmup ~iters ~compute_br =
   match variant with
@@ -180,18 +241,27 @@ let run_single_variant ~spec ~arena ~variant ~warmup ~iters ~compute_br =
       expl_mbb;
     }
 
-let print_arena_header (arena : Arena.t) ~(preset_name : string) =
+let run_variant_trials ~spec ~arena ~variant ~warmup ~iters ~trials ~compute_br =
+  List.init trials (fun i ->
+      run_single_variant ~spec ~arena ~variant ~warmup ~iters
+        ~compute_br:(compute_br && i = 0))
+  |> summarize_trials
+
+let print_arena_header (spec : Game_spec.t) (arena : Arena.t) ~(preset_name : string) =
   let persist_mb =
     Float.of_int (Arena.persistent_payload_bytes arena) /. (1024.0 *. 1024.0)
   in
   let ws_mb =
     Float.of_int (Arena.workspace_payload_bytes arena) /. (1024.0 *. 1024.0)
   in
+  let active_p0, _ = Range_parser.stats spec.Game_spec.initial_range_p0 in
+  let active_p1, _ = Range_parser.stats spec.Game_spec.initial_range_p1 in
   Printf.printf "=== Hold'em CFR+ Benchmark [%s] (OCaml %s) ===\n"
     preset_name Sys.ocaml_version;
   Printf.printf
-    "Hands=%d | Nodes=%d | DecisionNodes=%d | Depth=%d | Persistent=%.2f MB | Workspace=%.2f MB\n\n%!"
-    arena.Arena.num_hands arena.Arena.num_nodes
+    "Hands=%d | ActiveRanges=%d/%d | Nodes=%d | DecisionNodes=%d | Depth=%d | Persistent=%.2f MB | Workspace=%.2f MB\n\n%!"
+    arena.Arena.num_hands active_p0 active_p1
+    arena.Arena.num_nodes
     arena.Arena.num_decision_nodes arena.Arena.max_depth persist_mb ws_mb
 
 let () =
@@ -200,6 +270,7 @@ let () =
   let variant_str = ref "soa_full" in
   let iters = ref 50 in
   let warmup = ref 5 in
+  let trials = ref 5 in
   let include_n2 = ref false in
   let compute_br = ref true in
   let board_opt = ref None in
@@ -210,13 +281,15 @@ let () =
       ("--mode", Arg.Set_string mode,
        " Mode: ablation | perf-target | solve (default: ablation)");
       ("--preset", Arg.Set_string preset_str,
-       " Preset: river-medium | river-deep | turn-compact");
+       " Preset: river-medium | river-deep | river-polarized | turn-compact");
       ("--variant", Arg.Set_string variant_str,
        " Variant for perf-target: aos_n2 | aos_linear | soa_cfr | soa_sil_2p | soa_sil_frb | soa_full");
       ("--iters", Arg.Set_int iters,
        " Measured iterations (default: 50)");
       ("--warmup", Arg.Set_int warmup,
        " Warmup iterations before timing/GC (default: 5)");
+      ("--trials", Arg.Set_int trials,
+       " Independent timing trials for ablation/perf-target (default: 5)");
       ("--include-n2", Arg.Set include_n2,
        " Include V0 AoS O(H^2) in ablation");
       ("--no-br", Arg.Clear compute_br,
@@ -231,6 +304,10 @@ let () =
   in
   Arg.parse specs (fun _ -> ()) "holdem-cfr benchmark & solver CLI";
 
+  if !iters <= 0 then invalid_arg "--iters must be > 0";
+  if !warmup < 0 then invalid_arg "--warmup must be >= 0";
+  if !trials <= 0 then invalid_arg "--trials must be > 0";
+
   let preset = preset_of_string !preset_str in
   let spec =
     build_spec
@@ -242,7 +319,7 @@ let () =
   let arena = Arena.compile spec in
   match !mode with
   | "ablation" ->
-    print_arena_header arena ~preset_name:!preset_str;
+    print_arena_header spec arena ~preset_name:!preset_str;
     let variants =
       let base =
         [ V1_aos_linear; V2_soa_cfr; V3_soa_sil_2p;
@@ -253,17 +330,18 @@ let () =
     let results =
       List.map
         (fun v ->
-          run_single_variant ~spec ~arena ~variant:v
-            ~warmup:!warmup ~iters:!iters ~compute_br:!compute_br)
+          run_variant_trials ~spec ~arena ~variant:v
+            ~warmup:!warmup ~iters:!iters ~trials:!trials
+            ~compute_br:!compute_br)
         variants
     in
     let ref_ms =
       match List.find_opt (fun r -> r.variant = V1_aos_linear) results with
-      | Some r -> r.wall_ms
-      | None -> (List.hd results).wall_ms
+      | Some r -> r.median_wall_ms
+      | None -> (List.hd results).median_wall_ms
     in
     Printf.printf
-      "| Variant | Time (ms) | Iters/s | Speedup vs V1 | Minor Words/Iter | GC (min/maj) | Expl (mbb/h) |\n";
+      "| Variant | Median ms [min, max] | Iters/s | Speedup vs V1 | Minor Words/Iter | GC (min/maj) | Expl (mbb/h) |\n";
     Printf.printf "|---|---|---|---|---|---|---|\n";
     List.iter
       (fun r ->
@@ -273,23 +351,25 @@ let () =
           | None -> "-"
         in
         Printf.printf
-          "| %-23s | %9.1f | %7.1f | %12.2fx | %16.1f | %4d / %-4d | %12s |\n%!"
-          (variant_label r.variant) r.wall_ms r.iters_per_sec
-          (ref_ms /. Float.max 1e-6 r.wall_ms)
+          "| %-23s | %8.1f [%6.1f, %6.1f] | %7.1f | %12.2fx | %16.1f | %4.0f / %-4.0f | %12s |\n%!"
+          (variant_label r.variant) r.median_wall_ms r.min_wall_ms
+          r.max_wall_ms r.iters_per_sec
+          (ref_ms /. Float.max 1e-6 r.median_wall_ms)
           r.minor_words_per_iter r.minor_gcs r.major_gcs expl_s)
       results
   | "perf-target" ->
     let v = variant_of_string !variant_str in
     let r =
-      run_single_variant ~spec ~arena ~variant:v
-        ~warmup:!warmup ~iters:!iters ~compute_br:false
+      run_variant_trials ~spec ~arena ~variant:v
+        ~warmup:!warmup ~iters:!iters ~trials:!trials ~compute_br:false
     in
     Printf.printf
-      "[perf-target] preset=%s variant=%s iters=%d wall_ms=%.1f iters_per_sec=%.2f minor_words/iter=%.1f gc=%d/%d\n%!"
-      !preset_str !variant_str r.iters r.wall_ms r.iters_per_sec
+      "[perf-target] preset=%s variant=%s trials=%d iters=%d median_ms=%.1f min_ms=%.1f max_ms=%.1f iters_per_sec=%.2f minor_words/iter=%.1f gc=%.0f/%.0f\n%!"
+      !preset_str !variant_str !trials r.iters r.median_wall_ms
+      r.min_wall_ms r.max_wall_ms r.iters_per_sec
       r.minor_words_per_iter r.minor_gcs r.major_gcs
   | "solve" ->
-    print_arena_header arena ~preset_name:!preset_str;
+    print_arena_header spec arena ~preset_name:!preset_str;
     let r =
       run_single_variant ~spec ~arena ~variant:V5_soa_full
         ~warmup:0 ~iters:!iters ~compute_br:true
