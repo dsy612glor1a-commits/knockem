@@ -19,7 +19,7 @@ type showdown_table = {
   num_buckets : int;
 }
 
-type workspace = {
+type workspace = private {
   cfv_pool : Float.Array.t;
   sigma : Float.Array.t;
   opp_cfv_reach : Float.Array.t;
@@ -31,7 +31,7 @@ type workspace = {
   scalars : Float.Array.t;
 }
 
-type t = {
+type t = private {
   name : string;
   deck_mask : int;
   dead_pot : float;
