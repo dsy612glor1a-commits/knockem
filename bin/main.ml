@@ -247,6 +247,22 @@ let run_variant_trials ~spec ~arena ~variant ~warmup ~iters ~trials ~compute_br 
         ~compute_br:(compute_br && i = 0))
   |> summarize_trials
 
+let run_ablation_trials ~spec ~arena ~variants ~warmup ~iters ~trials ~compute_br =
+  let variants = Array.of_list variants in
+  let results = Array.make (Array.length variants) [] in
+  for trial = 0 to trials - 1 do
+    for offset = 0 to Array.length variants - 1 do
+      let index = (offset + trial) mod Array.length variants in
+      let result =
+        run_single_variant ~spec ~arena ~variant:variants.(index)
+          ~warmup ~iters ~compute_br:(compute_br && trial = 0)
+      in
+      results.(index) <- result :: results.(index)
+    done
+  done;
+  Array.map (fun runs -> summarize_trials (List.rev runs)) results
+  |> Array.to_list
+
 let print_arena_header (spec : Game_spec.t) (arena : Arena.t) ~(preset_name : string) =
   let persist_mb =
     Float.of_int (Arena.persistent_payload_bytes arena) /. (1024.0 *. 1024.0)
@@ -328,12 +344,9 @@ let () =
       if !include_n2 then V0_aos_n2 :: base else base
     in
     let results =
-      List.map
-        (fun v ->
-          run_variant_trials ~spec ~arena ~variant:v
-            ~warmup:!warmup ~iters:!iters ~trials:!trials
-            ~compute_br:!compute_br)
-        variants
+      run_ablation_trials ~spec ~arena ~variants
+        ~warmup:!warmup ~iters:!iters ~trials:!trials
+        ~compute_br:!compute_br
     in
     let ref_ms =
       match List.find_opt (fun r -> r.variant = V1_aos_linear) results with
