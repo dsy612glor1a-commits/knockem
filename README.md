@@ -159,6 +159,10 @@ _build/default/bin/main.exe --mode ablation \
 Run `_build/default/bin/main.exe --help` for solve, range, board, and
 benchmark options.
 
+### Recent Verification Output
+
+![Week 2 River and Turn+River verification](assets/week2-verification.png)
+
 ## Verification Guarantees
 
 The test suite includes:
@@ -169,3 +173,5 @@ The test suite includes:
 - Naive, two-pass, FRB-1P, and AoS terminal parity checks.
 - Zero-allocation checks across tested Leduc, River, and Turn+River domains.
 - Decoupled Kuhn and Leduc best-response validation.
+
+Finally here... harder than the total of schoolwork of the semester.
