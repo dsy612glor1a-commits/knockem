@@ -1,21 +1,25 @@
-# Hold'em CFR Solver
+# knockem (`holdem_cfr`)
 
-A validated heads-up Hold'em CFR+/DCFR+ subgame solver written in native OCaml.
+[![CI](https://github.com/dsy612glor1a-commits/knockem/actions/workflows/ci.yml/badge.svg)](https://github.com/dsy612glor1a-commits/knockem/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Zero-allocation, cache-friendly Texas Hold'em CFR+/DCFR+ subgame solver in pure OCaml (`Stdlib` + `Unix` only).
+
+## Verified Highlights
+
+| Metric | Verified Result | Scope |
+|---|---|---|
+| **Steady-State Speedup (`river-medium`)** | **4.05×** (`3,460.9 ms → 854.7 ms`) | 5-trial median, 1,000 iters, identical $O(H)$ kernel |
+| **Deep-Stack Polarized Speedup** | **5.78×–5.80×** (`25,356.6 ms → 4,368.7 ms`) | 5-trial median, 300 iters (`6.77M words/iter` eliminated) |
+| **Hot-Loop Allocations** | **0.0 words/iter** (`0 / 0` minor/major GCs) | Verified via `Gc.minor_words`, `Gc.quick_stat`, and Cmm audit |
+| **AoS vs. SoA EV Parity** | **`6.137e-12`** | Exact average-strategy EV comparison |
+| **63-Bit 7-Card Evaluator** | **2,598,960 / 2,598,960** exact | All $\binom{52}{5}$ hands (`7,462` classes) + 20k $\binom{7}{5}$ oracle |
+| **Terminal Numerical Error** | Strictly within Higham bound | Verified by pure-`Stdlib` exact dyadic BigInt oracle |
 
 The implementation compiles a public-state game DSL into a flat
 Structure-of-Arrays (SoA) arena, reuses stack-scoped workspace buffers, and
 uses linear blocker-exclusion terminal kernels. It uses OCaml `Stdlib` and
 `Unix`; no third-party runtime dependencies are required.
-
-## Key Verified Results
-
-| Metric | Verified Result | Scope |
-|---|---:|---|
-| AoS -> SoA throughput speedup | **4.05x** | 1,000 River iterations, release build |
-| AoS minor-heap allocation | 324,422.0 words / iteration | 1,081-hand River |
-| SoA minor-heap allocation | **0.0 words / iteration** | 0 minor / 0 major collections |
-| Average-strategy EV difference | `6.137e-12` | AoS vs. SoA release test |
-| Five-card evaluator exactness | **2,598,960 / 2,598,960** | All 5-card hands; 7,462 rank classes |
 
 These numbers describe the checked-in Windows/OCaml 5.4.1 five-trial run.
 They are not Linux PMU measurements. See [BENCHMARKS.md](BENCHMARKS.md) for
