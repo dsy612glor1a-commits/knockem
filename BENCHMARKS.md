@@ -27,6 +27,13 @@ All rows use the default fully active ranges (`1,081/1,081` hands). `V1` through
 | V4: SoA + SIL FRB-1P | 309.1 [278.9, 317.6] | 970.4 | 4.46x | 0.1 | 4.60 |
 | V5: SoA + SIL FRB-1P + pruning | 307.8 [245.1, 347.5] | 974.7 | 4.48x | 0.1 | 4.60 |
 
+*Allocation note:* the small positive SoA values are short-window measurement
+residuals: each is the median GC minor-word delta divided by the measured
+iteration count, corresponding to roughly 25–30 words across the whole window
+rather than one solver iteration. This distinction is confirmed by the
+1,000-iteration isolated Section 1 SoA differential, which reports exactly
+`0.0` words/iteration, and by the zero-allocation release tests.
+
 ### River-deep — 50 iterations, 10 warm-up, 5 trials
 
 | Variant | Median ms [min, max] | Iters/s | Speedup vs V1 | Minor words / iteration | Exploitability (mbb/hand) |
@@ -36,6 +43,11 @@ All rows use the default fully active ranges (`1,081/1,081` hands). `V1` through
 | V3: SoA + SIL two-pass | 1,072.3 [827.8, 1,574.6] | 46.6 | 4.26x | 0.5 | 370.89 |
 | V4: SoA + SIL FRB-1P | 1,066.5 [938.1, 2,598.0] | 46.9 | 4.28x | 0.5 | 390.88 |
 | V5: SoA + SIL FRB-1P + pruning | 927.2 [843.9, 1,061.4] | 53.9 | 4.92x | 0.5 | 390.88 |
+
+*Allocation note:* for the 50-iteration deep run, `0.5` words/iteration
+corresponds to a median window residual of roughly 25 minor words. It is not
+a per-iteration SoA solver allocation. The same differential method is used in
+Section 1 and the test suite.
 
 ## 3. Polarized-Range Pruning Check
 
@@ -48,6 +60,11 @@ The `river-polarized` preset uses the deep-stack tree and parser-defined ranges 
 | V3: SoA + SIL two-pass | 4,389.0 [4,321.5, 4,685.1] | 68.4 | 5.78x | 0.1 | 24.82 |
 | V4: SoA + SIL FRB-1P | 4,368.7 [4,266.2, 5,655.3] | 68.7 | 5.80x | 0.1 | 24.81 |
 | V5: SoA + SIL FRB-1P + pruning | 5,172.2 [4,351.2, 5,557.5] | 58.0 | 4.90x | 0.1 | 24.81 |
+
+*Allocation note:* `0.1` words/iteration for these 300-iteration runs likewise
+corresponds to roughly 30 minor words across the measurement window, not 30
+words per solver iteration. The 1,000-iteration differential and release tests
+remain the authoritative zero-allocation checks.
 
 ## 4. Interpretation and Reproduction
 
