@@ -10,6 +10,5 @@
  (homepage "https://github.com/dsy612glor1a-commits/knockem")
  (bug_reports "https://github.com/dsy612glor1a-commits/knockem/issues")
  (depends
-  (ocaml (>= 5.0))
-  unix))
+  (ocaml (>= 5.0))))
 
