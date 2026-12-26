@@ -1,46 +1,167 @@
 # Hold'em CFR Solver
 
-A native OCaml implementation of a validated heads-up Hold'em game tree, CFR+ solvers, and exact terminal evaluators.
+A validated heads-up Hold'em CFR+/DCFR+ subgame solver written in native OCaml.
 
-## Architecture at a Glance
+The implementation compiles a public-state game DSL into a flat
+Structure-of-Arrays (SoA) arena, reuses stack-scoped workspace buffers, and
+uses linear blocker-exclusion terminal kernels. It uses OCaml `Stdlib` and
+`Unix`; no third-party runtime dependencies are required.
+
+## Key Verified Results
+
+| Metric | Verified Result | Scope |
+|---|---:|---|
+| AoS -> SoA throughput speedup | **4.05x** | 1,000 River iterations, release build |
+| AoS minor-heap allocation | 324,422.0 words / iteration | 1,081-hand River |
+| SoA minor-heap allocation | **0.0 words / iteration** | 0 minor / 0 major collections |
+| Average-strategy EV difference | `6.137e-12` | AoS vs. SoA release test |
+| Five-card evaluator exactness | **2,598,960 / 2,598,960** | All 5-card hands; 7,462 rank classes |
+
+These numbers describe the checked-in Windows/OCaml 5.4.1 five-trial run.
+They are not Linux PMU measurements. See [BENCHMARKS.md](BENCHMARKS.md) for
+trial ranges, dense/polarized ablations, and reproduction commands. See
+[JOURNAL.md](JOURNAL.md) for design decisions and measured caveats.
+
+---
+
+## Architecture
 
 ```text
-Betting / Chance DSL (Game_spec)
-              |
-              v
-      Flat SoA Arena
-              |
-              v
- CFR+ / SIL-DCFR+ traversal
-  + preallocated workspace
-              |
-              v
- O(H) blocker-exclusion terminal kernels
+Game_spec
+  Functional public-state game DSL
+  E01-E04 compile-time validation
+          |
+          v
+      Arena.compile
+          |
+          v
+Flat SoA arena
+  Contiguous primitive arrays
+  Unboxed Float.Array storage
+          |
+          +--> Stack-scoped workspace
+          |      Reach, blocker, CFV, and scalar buffers
+          |
+          +--> CFR / DCFR / SIL-DCFR traversal
+          |      CFR+, lazy discounting, dual-gated pruning
+          |
+          +--> O(H) terminal kernels
+                 Two-pass or FRB-1P blocker exclusion
 ```
 
-`River_subgame` builds 1,081-hand River games. `Turn_subgame` builds 1,128-hand Turn games with 48 physical River-card Chance branches. Both use the private shared betting-tree builder.
+`River_subgame` builds 1,081-hand River games.
+`Turn_subgame` builds 1,128-hand Turn+River games with 48 physical
+River-card Chance branches. Both use the private shared betting-tree
+builder in `lib/betting_tree.ml`.
 
-## Verified Performance
+---
 
-Release-profile, five-trial median on `river-medium` (1,000 measured iterations after 20 warm-up iterations):
+## Core Engineering Highlights
 
-| Metric | Result |
-|---|---:|
-| AoS to SoA throughput speedup, same CFR+ and O(H) terminal kernel | **4.05x** |
-| AoS minor-heap allocation | 324,422.0 words / iteration |
-| SoA minor-heap allocation | 0.0 words / iteration; 0 minor/major collections |
-| Average-strategy EV difference (release test) | `6.137e-12` |
-| Exhaustive five-card evaluator cases | 2,598,960 hands; 7,462 rank classes |
+### Flat SoA Layout and Reusable Workspace
 
-These numbers describe the checked-in Windows/OCaml 5.4.1 run; they are not Linux PMU measurements. See [BENCHMARKS.md](BENCHMARKS.md) for trial ranges, dense/polarized ablations, and exact reproduction commands. See [JOURNAL.md](JOURNAL.md) for design decisions and measured caveats.
+- Replaces recursive pointer-tree traversal with contiguous primitive arrays
+  and unboxed `Float.Array.t` storage.
+- Preallocates workspace buffers once per solver and partitions scratch
+  offsets by tree depth.
+- Keeps the measured River hot loop at 0.0 minor-heap words per iteration.
+
+### CFR+, DCFR+, and Dual-Gated Pruning
+
+- Implements CFR+, standard DCFR+, and scale-invariant lazy DCFR+.
+- Uses a bounded global stake scale for lazy discounting.
+- Separates opponent CFV reach from opponent behavioral reach before pruning,
+  preserving average-strategy correctness.
+
+### Linear Terminal Kernels
+
+- Supports an idiomatic $O(H^2)$ naive kernel for differential testing.
+- Provides ascending/descending two-pass and one-pass FRB blocker-exclusion
+  kernels for linear-time terminal evaluation.
+- Includes exact dyadic BigInt differential checks and AoS vs. SoA EV parity
+  tests.
+
+### Card Engine and Multi-Street Builders
+
+- Encodes 52-card subsets in native 63-bit OCaml integers.
+- Evaluates 5-, 6-, and 7-card hands through the unboxed 13-rank card engine.
+- Parses PioSOLVER-style ranges and excludes board/card blockers.
+- Supports River, Turn+River, Kuhn, and 6-card physical Leduc test domains.
+
+---
+
+## Repository Layout
+
+```text
+lib/
+  game_spec.{mli,ml}     Public-state DSL and compile-time validation
+  arena.{mli,ml}         Flat SoA arena and reusable workspace
+  terminal.{mli,ml}      Naive, two-pass, and FRB terminal kernels
+  cfr_solver.{mli,ml}    CFR+, DCFR+, SIL-DCFR+, and pruning
+  best_response.{mli,ml} Exact best-response and exploitability evaluation
+  card.{mli,ml}          63-bit card masks and hand evaluator
+  river_subgame.{mli,ml} 1,081-hand River builder
+  turn_subgame.{mli,ml}  1,128-hand Turn+River builder
+  range_parser.{mli,ml}  PioSOLVER-style range parsing
+  baseline_aos.{mli,ml}  Pointer-tree AoS benchmark
+  betting_tree.{mli,ml}  Private shared betting-tree implementation
+  games_toy.{mli,ml}     Kuhn and Leduc benchmarks
+
+bin/
+  main.ml                Benchmark, solve, and perf-target CLI
+
+test/
+  Contract, oracle, differential, and GC allocation suites
+
+scripts/
+  bench_perf.sh          Linux perf counter harness
+```
+
+---
 
 ## Build and Test
 
-Requirements: OCaml >= 5.0, Dune >= 3.20, and the Unix library.
+### Requirements
+
+- OCaml >= 5.0
+- Dune >= 3.20
+- Unix library shipped with OCaml
+
+### Full Verification
 
 ```sh
 dune build @all
 dune runtest --force
 ```
 
-The CLI supports benchmark ablations, isolated `perf-target` runs, and custom River/Turn solves. Run `_build/default/bin/main.exe --help` for options.
+### Release Benchmarks
+
+```sh
+dune build --profile=release bin/main.exe
+
+# Dense medium River, five trials
+_build/default/bin/main.exe --mode ablation \
+  --preset river-medium --iters 300 --warmup 20 --trials 5
+
+# Dense deep-stack River, five trials
+_build/default/bin/main.exe --mode ablation \
+  --preset river-deep --iters 50 --warmup 10 --trials 5
+
+# Polarized-range pruning check, five trials
+_build/default/bin/main.exe --mode ablation \
+  --preset river-polarized --iters 300 --warmup 20 --trials 5
+```
+
+Run `_build/default/bin/main.exe --help` for solve, range, board, and
+benchmark options.
+
+## Verification Guarantees
+
+The test suite includes:
+
+- Exhaustive 2,598,960-case five-card hand validation.
+- Board suit-isomorphism and 20,000-case random seven-card oracle checks.
+- Exact dyadic terminal-evaluation differential tests.
+- Naive, two-pass, FRB-1P, and AoS terminal parity checks.
+- Zero-allocation checks across tested Leduc, River, and Turn+River domains.
+- Decoupled Kuhn and Leduc best-response validation.
